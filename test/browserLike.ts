@@ -20,6 +20,8 @@ export function connect() {
     set cookie(value: string) {
       cookie = value
     },
+    /** Milliseconds until an answer, and the cookie in it, arrives */
+    latency: 0,
     intercept: undefined as ((path: string, send: () => Promise<Response>) => Promise<Response>) | undefined,
   }
   vi.stubGlobal('fetch', (path: string, init: RequestInit = {}) => {
@@ -27,7 +29,9 @@ export function connect() {
     const send = async () => {
       const { signal: _, headers, ...rest } = init
       const request = new Request(`http://app.test${path}`, { ...rest, headers: { ...(headers as object), cookie } })
+      const { latency } = world
       const response = await api(request)
+      if (latency) await new Promise((done) => setTimeout(done, latency))
       const set = response.headers.get('set-cookie')
       if (set) cookie = set.split(';')[0]!
       return response

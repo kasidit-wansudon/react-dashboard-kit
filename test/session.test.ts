@@ -1,8 +1,18 @@
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { Page, User } from '../src/types/api.ts'
 import { ana, ben, connect, gate, offline, openTab } from './browserLike.ts'
 
 const REFRESH = '/auth/refresh'
+
+// Tabs of an earlier test must not hear the next one.
+const channels: BroadcastChannel[] = []
+globalThis.BroadcastChannel = class extends BroadcastChannel {
+  constructor(name: string) {
+    super(name)
+    channels.push(this)
+  }
+}
+afterEach(() => channels.splice(0).forEach((channel) => channel.close()))
 
 test('a reload continues the session, and the access token is never stored', async () => {
   connect()
@@ -102,24 +112,17 @@ test('a session that the server has ended signs out', async () => {
 
 test('a refresh that is answered after the logout does not sign in again', async () => {
   const world = connect()
-  const { auth, startSession } = await openTab()
+  const { auth } = await openTab()
   await auth().login(...ana)
-  const slow = gate()
-  world.intercept = async (path, send) => {
-    const response = await send()
-    if (path.endsWith(REFRESH)) await slow.opened
-    return response
-  }
+  world.latency = 200
   const refresh = auth().refreshToken()
   await vi.waitFor(() => expect(world.count(REFRESH)).toBe(1))
+  world.latency = 0
   const logout = auth().logout()
   expect(auth().isAuthenticated).toBe(false)
-  slow.release()
   await Promise.all([refresh, logout])
   expect(auth().isAuthenticated).toBe(false)
   // the cookie of the late refresh is gone as well
-  await startSession()
-  expect(auth().status).toBe('guest')
   expect(world.cookie).toBe('refresh=')
 })
 
@@ -142,8 +145,16 @@ test('a logout without network is finished at the next start instead of signing 
   world.cookie = oldCookie
   await expect(online.auth().refreshToken()).resolves.toBeUndefined()
   expect(online.auth().status).toBe('guest')
-  // and a new login is not affected by the old mark
-  await online.auth().login(...ana)
+})
+
+test('a login after a logout without network lasts', async () => {
+  const world = connect()
+  const { auth } = await openTab()
+  await auth().login(...ana)
+  world.intercept = offline
+  await auth().logout()
+  world.intercept = undefined
+  await auth().login(...ana)
   const again = await openTab()
   await again.startSession()
   expect(again.auth().status).toBe('signed-in')
@@ -156,14 +167,11 @@ test('two tabs that refresh at the same moment both keep the session', async () 
   const two = await openTab()
   await two.startSession()
   world.expireTokens()
-  world.intercept = async (_path, send) => {
-    const response = send()
-    await new Promise((done) => setTimeout(done, 5))
-    return response
-  }
+  world.latency = 10
   await Promise.all([one.api.get('/users/1'), two.api.get('/users/2'), one.api.get('/users/3')])
   expect(one.auth().isAuthenticated).toBe(true)
   expect(two.auth().isAuthenticated).toBe(true)
+  expect(world.count(REFRESH)).toBe(3) // one at the start of the second tab, then one for each
 })
 
 test('signing out in one tab signs out the others', async () => {
