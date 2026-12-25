@@ -1,17 +1,26 @@
 // The built site with the demo API in a real Chrome: cookies, tabs, locks, layout.
-//   npm run test:browser            CHROME=/path/to/chrome and PORT=4173 can be set
+//   npm run test:browser            CHROME_PATH=/path/to/chrome and PORT=4173 can be set
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import puppeteer from 'puppeteer-core'
 
 process.env.DEMO_TOKEN_SECONDS = '2' // read by mock/plugin.ts
 const { preview } = await import('vite')
-const chromeFor = {
-  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  win32: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+// The browser at CHROME_PATH, else an installed Chrome or Chromium
+const executablePath = process.env.CHROME_PATH || [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].find((path) => existsSync(path))
+if (!executablePath) {
+  console.error('No Chrome or Chromium found. Name one: CHROME_PATH=/path/to/chrome npm run test:browser')
+  process.exit(1)
 }
 const server = await preview({ preview: { port: Number(process.env.PORT ?? 4173) }, logLevel: 'error' })
 const url = server.resolvedUrls.local[0]
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? chromeFor[process.platform] ?? '/usr/bin/google-chrome' })
+const browser = await puppeteer.launch({ executablePath })
 const problems = []
 const refreshes = []
 

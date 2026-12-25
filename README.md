@@ -98,7 +98,7 @@ Built with Vite, React Router, TanStack Query, Zustand, Tailwind CSS 4, shadcn/u
 
 ```bash
 npm test               # session and pages against the demo API, with a cookie jar and several tabs
-npm run test:browser   # the build in an installed Chrome: two tabs, expired tokens, theme, phone
+npm run test:browser   # the build in Chrome or Chromium (CHROME_PATH=/path/to/chrome names one): two tabs, expired tokens, theme, phone
 npm run typecheck
 ```
 
