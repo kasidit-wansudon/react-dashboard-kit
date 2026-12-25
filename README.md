@@ -51,7 +51,7 @@ The site expects these routes. [`mock/api.ts`](mock/api.ts) implements all of th
 | `GET /users?page&pageSize&sort=-name&q&role` | `{ rows, total }` |
 | `GET /users/:id`, `POST /users`, `PATCH /users/:id` | the user |
 
-Errors are `{ message, fields? }`; `fields` puts messages next to inputs. A `PATCH` names the `version` it is based on, and the server answers 409 when that is not the current one. The form then keeps what was typed and sends only the fields that were edited.
+Errors are `{ message, fields? }`; `fields` puts messages next to inputs. A `PATCH` names the `version` it is based on, and the server answers 409 when that is not the current one. The form then keeps what was typed, takes over the other changes, and sends only the fields that were edited.
 
 If the API is on another origin, it has to allow credentials for your site (CORS), and the cookie needs `SameSite=None; Secure` when it is another site altogether.
 
@@ -90,7 +90,7 @@ Built with Vite, React Router, TanStack Query, Zustand, Tailwind CSS 4, shadcn/u
 - Hiding a button is not protection. Roles have to be checked on the server, as the demo API does.
 - The demo API is for development only: memory, plain passwords, no limit on login attempts.
 - Web Locks exist only on HTTPS and localhost. On plain HTTP each tab refreshes by itself.
-- If a page is closed exactly while a refresh is on its way, a server without any grace period ends the session.
+- If the answer to a refresh gets lost, because the page was closed or the network broke at that moment, a server without any grace period ends the session.
 - No registration, no password reset, no deleting of users. English only.
 - Tried in Chrome only, not in Safari or Firefox and not with a real screen reader.
 

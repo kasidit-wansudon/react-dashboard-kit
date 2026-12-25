@@ -32,6 +32,13 @@ const exclusive = <T>(run: () => Promise<T>): Promise<T> =>
 let generation = 0
 let refreshing: Promise<void> | null = null
 
+/** A web server that answers unknown addresses with index.html says 200 as well. */
+async function askForSession(action: 'login' | 'refresh', body?: object): Promise<Session> {
+  const session = await request<Partial<Session> | undefined>('POST', `/auth/${action}`, { body })
+  if (!session?.token || !session.user) throw new ApiError(0, 'The server did not answer with a session.')
+  return { token: session.token, user: session.user }
+}
+
 export const useAuthStore = create<AuthStore>()((set, get) => {
   const open = ({ user, token }: Session) => set({ status: 'signed-in', user, token, isAuthenticated: true })
   const close = () => set({ status: 'guest', user: null, token: null, isAuthenticated: false })
@@ -41,7 +48,7 @@ export const useAuthStore = create<AuthStore>()((set, get) => {
     try {
       const session = await exclusive(async () => {
         if (started !== generation) return null
-        return request<Session>('POST', '/auth/refresh')
+        return askForSession('refresh')
       })
       if (session && started === generation) open(session)
     } catch (error) {
@@ -75,7 +82,7 @@ export const useAuthStore = create<AuthStore>()((set, get) => {
 
     login: async (email, password) => {
       const started = ++generation
-      const session = await exclusive(() => request<Session>('POST', '/auth/login', { body: { email, password } }))
+      const session = await exclusive(() => askForSession('login', { email, password }))
       if (started !== generation) return
       localStorage.removeItem(PENDING_LOGOUT)
       open(session)

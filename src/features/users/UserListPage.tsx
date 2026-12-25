@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { DataTable, type Column } from '@/components/DataTable'
 import { selectClass } from '@/components/Field'
@@ -93,6 +93,8 @@ export function UserListPage() {
 function Search({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const [text, setText] = useState(value)
   const known = useRef(value)
+  // The onChange of the latest render: an older one would undo a filter that was set during the pause.
+  const report = useEffectEvent(onChange)
   useEffect(() => {
     if (value === known.current) return
     known.current = value
@@ -102,7 +104,7 @@ function Search({ value, onChange }: { value: string; onChange: (value: string) 
     if (text === known.current) return
     const timer = setTimeout(() => {
       known.current = text
-      onChange(text)
+      report(text)
     }, 300)
     return () => clearTimeout(timer)
   }, [text])

@@ -59,9 +59,10 @@ export function useUpdateUser(id: string) {
       if (before) queryClient.setQueryData(queryKey, { ...before, ...change })
       return before
     },
-    onError: (_error, _change, before) => queryClient.setQueryData(queryKey, before),
+    // Only what is still cached is replaced: after a logout a late answer must not fill the cache again.
+    onError: (_error, _change, before) => queryClient.setQueryData<User>(queryKey, (cached) => cached && before),
     onSuccess: (user) => {
-      queryClient.setQueryData(queryKey, user)
+      queryClient.setQueryData<User>(queryKey, (cached) => cached && user)
       refetch()
     },
   })

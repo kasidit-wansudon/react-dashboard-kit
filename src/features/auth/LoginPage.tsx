@@ -20,6 +20,7 @@ export function LoginPage() {
       await login(String(form.get('email')).trim(), String(form.get('password')))
     } catch (reason) {
       setError((reason as Error).message)
+    } finally {
       setBusy(false)
     }
   }

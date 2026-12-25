@@ -36,6 +36,10 @@ test('a guest is sent to the login and then to the page that was asked for', asy
   expect(await screen.findByRole('heading', { name: 'Dashboard kit' })).toBeVisible()
   expect(address()).toBe('/login?next=%2Fusers%3Fq%3Dberg')
   await user.type(screen.getByLabelText('E-mail'), ana[0])
+  await user.type(screen.getByLabelText('Password'), 'wrong{Enter}')
+  expect(await screen.findByText('E-mail or password is wrong.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+  await user.clear(screen.getByLabelText('Password'))
   await user.type(screen.getByLabelText('Password'), `${ana[1]}{Enter}`)
   expect(await screen.findByRole('heading', { name: 'Users' })).toBeVisible()
   expect(address()).toBe('/users?q=berg')
@@ -54,6 +58,8 @@ test.each([
   ['//evil.example', '/'],
   ['/\\evil.example', '/'],
   ['/\t/evil.example', '/'],
+  ['/.//evil.example', '/'],
+  ['/x/..//evil.example', '/'],
   ['javascript:alert(1)', '/'],
   [null, '/'],
 ])('after the login %s leads to %s', (next, target) => expect(safeNext(next)).toBe(target))
@@ -140,6 +146,63 @@ test('a conflict keeps the input, and saving again leaves the other change alone
   await user.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Saved.')).toBeVisible()
   expect(await api.get<User>('/users/3')).toMatchObject({ name: 'Someone', email: 'moved@example.com', version: 3 })
+
+  // The form has taken over the other change, so the next save does not bring back the old address either.
+  expect(screen.getByLabelText('E-mail')).toHaveValue('moved@example.com')
+  await user.type(name, ' Else{Enter}')
+  await waitFor(() => expect(world.count('PATCH')).toBe(4))
+  expect(await screen.findByText('Saved.')).toBeVisible()
+  expect(await api.get<User>('/users/3')).toMatchObject({ name: 'Someone Else', email: 'moved@example.com', version: 4 })
+})
+
+test('what is typed while a save is on its way stays and is sent with the next save', async () => {
+  const { user } = await open('/users/3', ana)
+  const name = await screen.findByLabelText('Name')
+  const slow = gate()
+  world.intercept = async (path, send) => {
+    const response = await send()
+    if (path.endsWith('/users/3')) await slow.opened
+    return response
+  }
+  await user.clear(name)
+  await user.type(name, 'One{Enter}')
+  await user.type(name, ' Two')
+  await user.clear(screen.getByLabelText('E-mail'))
+  await user.type(screen.getByLabelText('E-mail'), 'BIG@example.com')
+  slow.release()
+  expect(await screen.findByText('Saved.')).toBeVisible()
+  expect(name).toHaveValue('One Two')
+  await user.type(name, '{Enter}')
+  await waitFor(() => expect(screen.getByLabelText('E-mail')).toHaveValue('big@example.com')) // as the server has it
+  expect(await api.get<User>('/users/3')).toMatchObject({ name: 'One Two', email: 'big@example.com', version: 3 })
+})
+
+test.each(['Saved', 'Refused'])('an answer that arrives after signing out does not fill the cache again: %s', async (outcome) => {
+  const { user, queryClient } = await open('/users/3', ana)
+  const name = await screen.findByLabelText('Name')
+  const slow = gate()
+  let answered = 0
+  world.intercept = async (path, send) => {
+    const response = await send()
+    if (!path.endsWith('/users/3')) return response
+    await slow.opened.then(() => answered++)
+    return outcome === 'Saved' ? response : Response.json({ message: 'no' }, { status: 503 })
+  }
+  await user.type(name, ' X{Enter}')
+  await user.click(screen.getByRole('button', { name: 'Sign out' }))
+  slow.release()
+  await waitFor(() => expect(answered).toBe(1))
+  await act(() => new Promise((done) => setTimeout(done, 20)))
+  expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
+})
+
+test('a filter that is set during the pause after typing is kept', async () => {
+  const { user, address } = await open('/users', ana)
+  await user.type(screen.getByRole('searchbox'), 'berg')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'Viewer')
+  expect(address()).toBe('/users?role=viewer')
+  await waitFor(() => expect(address()).toBe('/users?role=viewer&q=berg'))
+  await waitFor(() => expect(world.count('q=')).toBe(1)) // one request, not one per letter
 })
 
 test('a viewer can look but not change', async () => {

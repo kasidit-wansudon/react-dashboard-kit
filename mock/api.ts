@@ -26,7 +26,8 @@ class Refused extends Error {
 export function createDemoApi({ tokenSeconds = 60, now = Date.now }: Options = {}) {
   const secret = randomUUID()
   const users = makeUsers(now())
-  const passwords = new Map<string, string>(demoAccounts.map(({ email, password }) => [email, password]))
+  /** user id -> password; the demo accounts are the first users */
+  const passwords = new Map<string, string>(demoAccounts.map(({ password }, index) => [users[index]!.id, password]))
   /** session id -> user and the one refresh token that is valid now */
   const sessions = new Map<string, { userId: string; refresh: string }>()
 
@@ -47,7 +48,7 @@ export function createDemoApi({ tokenSeconds = 60, now = Date.now }: Options = {
     const sessionId = refresh?.split('.')[0] ?? ''
     if (action === 'login') {
       const user = users.find((candidate) => candidate.email === String(body.email).toLowerCase())
-      if (!user || user.status !== 'active' || !passwords.has(user.email) || passwords.get(user.email) !== body.password) {
+      if (!user || user.status !== 'active' || !passwords.has(user.id) || passwords.get(user.id) !== body.password) {
         throw new Refused(401, { message: 'E-mail or password is wrong.' })
       }
       return openSession(randomUUID(), user)
@@ -156,7 +157,7 @@ export function createDemoApi({ tokenSeconds = 60, now = Date.now }: Options = {
   return async (request: Request): Promise<Response> => {
     try {
       const text = await request.text()
-      return route(request, text ? JSON.parse(text) : {})
+      return route(request, text ? Object(JSON.parse(text)) : {})
     } catch (error) {
       if (error instanceof Refused) return json(error.status, error.body)
       if (error instanceof SyntaxError) return json(400, { message: 'The request is not valid JSON.' })

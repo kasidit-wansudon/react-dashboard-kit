@@ -33,40 +33,49 @@ function UserForm({ user }: { user: User }) {
   const isAdmin = useAuthStore((auth) => auth.user?.role === 'admin')
   const update = useUpdateUser(user.id)
   const latestUser = useLatestUser(user.id)
-  // What the form started from. Only fields that differ from it are sent, so that saving
-  // a new name does not also bring back an old e-mail address.
-  const [opened, setOpened] = useState(user)
-  const [version, setVersion] = useState(user.version)
+  // The state of the server that the form is based on. Only fields that differ from it are sent,
+  // so that saving a new name does not also bring back an old e-mail address.
+  const [base, setBase] = useState(user)
   const [unchanged, setUnchanged] = useState(false)
   const conflict = update.error instanceof ApiError && update.error.status === 409
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const input = readUser(event.currentTarget)
+    const form = event.currentTarget
+    const input = readUser(form)
     const change = Object.fromEntries(
-      Object.entries(input).filter(([name, value]) => value !== opened[name as keyof UserInput]),
+      Object.entries(input).filter(([name, value]) => value !== base[name as keyof UserInput]),
     ) as Partial<UserInput>
     setUnchanged(Object.keys(change).length === 0)
     if (Object.keys(change).length === 0) return update.reset()
     update.mutate(
-      { ...change, version },
+      { ...change, version: base.version },
       {
-        onSuccess: (saved) => {
-          setOpened(saved)
-          setVersion(saved.version)
-        },
-        onError: async (error) => {
-          if (error instanceof ApiError && error.status === 409) setVersion((await latestUser()).version)
+        onSuccess: (saved) => rebase(form, input, saved),
+        onError: (error) => {
+          if (!(error instanceof ApiError && error.status === 409)) return
+          // Without an answer the base stays old, and the next attempt ends here again.
+          latestUser().then((latest) => rebase(form, base, latest), () => {})
         },
       },
     )
+  }
+
+  /** Continues from `next`. Fields that still show what `before` has follow it, newer input stays. */
+  function rebase(form: HTMLFormElement, before: UserInput, next: User) {
+    const shown = readUser(form)
+    for (const name of Object.keys(shown) as (keyof UserInput)[]) {
+      const field = form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement
+      if (shown[name] === before[name]) field.value = next[name]
+    }
+    setBase(next)
   }
 
   return (
     <form onSubmit={submit} noValidate className="max-w-md">
       <fieldset disabled={!isAdmin} className="grid gap-4">
         {!isAdmin && <p className="text-sm text-muted-foreground">Only administrators can change users.</p>}
-        <UserFields user={user} errors={update.error instanceof ApiError ? update.error.fields : {}} />
+        <UserFields user={base} errors={update.error instanceof ApiError ? update.error.fields : {}} />
         <div className="flex flex-wrap items-center gap-3">
           {isAdmin && (
             <Button type="submit" size="lg" disabled={update.isPending}>

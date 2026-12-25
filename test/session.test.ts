@@ -100,6 +100,15 @@ test('without an answer at the start the session is unknown, not over', async ()
   expect(auth().status).toBe('signed-in')
 })
 
+test('a web page in place of the session is an error, not an endless start', async () => {
+  const world = connect()
+  world.intercept = async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } })
+  const { auth, startSession } = await openTab()
+  await startSession()
+  expect(auth().status).toBe('unreachable')
+  await expect(auth().login(...ana)).rejects.toThrow('did not answer with a session')
+})
+
 test('a session that the server has ended signs out', async () => {
   const world = connect()
   const { api, auth } = await openTab()
@@ -184,6 +193,21 @@ test('signing out in one tab signs out the others', async () => {
   await vi.waitFor(() => expect(two.auth()).toMatchObject({ status: 'guest', token: null }))
 })
 
+test('a login that is answered after another tab signed out does not count', async () => {
+  const world = connect()
+  const one = await openTab()
+  const two = await openTab()
+  const slow = gate()
+  world.intercept = (_, send) => send().then((response) => slow.opened.then(() => response))
+  const login = one.auth().login(...ana)
+  const logout = two.auth().logout()
+  await vi.waitFor(() => expect(one.auth().status).toBe('guest'))
+  slow.release()
+  await Promise.all([login, logout])
+  expect(one.auth()).toMatchObject({ status: 'guest', token: null })
+  expect(world.cookie).toBe('refresh=')
+})
+
 test('when another tab signs in as somebody else, this one follows', async () => {
   connect()
   const one = await openTab()
@@ -218,6 +242,19 @@ test('the demo API ends the session when a refresh token is used twice', async (
   world.cookie = current
   await auth().refreshToken()
   expect(auth().status).toBe('guest')
+})
+
+test('the demo API lets an account sign in with its new address, and survives odd bodies', async () => {
+  connect()
+  const { auth, api } = await openTab()
+  await auth().login(...ana)
+  await api.patch('/users/2', { email: 'benno@example.com', version: 1 })
+  await expect(api.patch('/users/1', { status: 'suspended', version: 1 })).rejects.toMatchObject({ status: 422 }) // herself
+  await auth().login('benno@example.com', ben[1])
+  expect(auth().user?.id).toBe('2')
+  for (const body of ['null', '[]', '"x"', '{']) {
+    expect((await fetch('/api/auth/login', { method: 'POST', body })).status).toBe(body === '{' ? 400 : 401)
+  }
 })
 
 test('the demo API refuses a token that was changed or is unsigned', async () => {

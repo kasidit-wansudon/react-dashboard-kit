@@ -7,7 +7,8 @@ export function safeNext(next: string | null): string {
   if (!next?.startsWith('/')) return '/'
   try {
     const url = new URL(next, location.origin)
-    return url.origin === location.origin ? url.pathname + url.search + url.hash : '/'
+    // `/.//evil.example` is on this site, but its path alone, `//evil.example`, is not.
+    return url.origin === location.origin && !url.pathname.startsWith('//') ? url.pathname + url.search + url.hash : '/'
   } catch {
     return '/'
   }
